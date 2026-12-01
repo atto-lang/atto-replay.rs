@@ -1,11 +1,27 @@
-# atto-replay.rs
+# Find the first divergence in event traces
 
-Deterministic recording and replay of schedules, timers, random seeds and external inputs.
+Compare an expected and an observed event transcript. Report the first changed, missing or extra event with its zero-based position and both records.
 
-## First milestone
+## Input
 
-Reproduce a concurrent failure from a saved recording and report the first divergence.
+Each non-comment TSV row contains exactly `SEQUENCE`, `ACTOR`, `KIND` and `VALUE`. Sequences must start at zero and advance by one. Actor, kind and value fields are compared as text.
 
-## Status
+## Run
 
-This repository currently documents the proposed scope.
+```sh
+cargo run --locked -- examples/expected.tsv examples/observed.tsv
+```
+
+Expected stdout:
+
+```text
+event 1: expected Some(Event { actor: "beta", kind: "receive", value: "42" }), observed Some(Event { actor: "beta", kind: "receive", value: "41" })
+```
+
+The sample exits 1 for divergence. Matching traces exit 0 and invalid inputs exit 2.
+
+Run the Rust tests with `cargo test --locked`.
+
+## Future work
+
+This pass compares saved transcripts. Capturing runtime schedules and driving replay execution are future work.
