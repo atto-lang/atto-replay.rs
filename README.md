@@ -25,3 +25,7 @@ Run the Rust tests with `cargo test --locked`.
 ## Future work
 
 This pass compares saved transcripts. Capturing runtime schedules and driving replay execution are future work.
+
+## Input limits
+
+File inputs must be regular files and are limited to 1 MiB per file.

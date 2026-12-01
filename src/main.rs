@@ -1,4 +1,5 @@
-use std::{env, fs, process::ExitCode};
+mod input;
+use std::{env, process::ExitCode};
 
 #[derive(Debug, PartialEq, Eq)]
 struct Event<'a> {
@@ -58,7 +59,11 @@ fn run() -> Result<bool, String> {
         return Err("usage: atto-replay EXPECTED ACTUAL".into());
     };
     let read = |path: &std::ffi::OsString| {
-        fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.to_string_lossy()))
+        input::text(
+            input::open_file(path).map_err(|e| e.to_string())?,
+            1024 * 1024,
+        )
+        .map_err(|e| format!("{}: {e}", path.to_string_lossy()))
     };
     let expected_source = read(expected_path)?;
     let actual_source = read(actual_path)?;
