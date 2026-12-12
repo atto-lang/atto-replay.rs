@@ -25,5 +25,7 @@ jobs:
         run: cargo +stable test --locked --all-targets
       - name: Strict lint
         run: cargo +stable clippy --locked --all-targets -- -D warnings
+      - name: Bounded replay model and mutation controls (not Rust or guest proof)
+        run: node formal/replay-cursor-model.mjs
       - name: Release build
         run: cargo +stable build --locked --release
