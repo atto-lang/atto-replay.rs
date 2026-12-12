@@ -27,5 +27,7 @@ jobs:
         run: cargo +stable clippy --locked --all-targets -- -D warnings
       - name: Bounded replay model and mutation controls (not Rust or guest proof)
         run: node formal/replay-cursor-model.mjs
+      - name: Bounded VM dispatch and replay composition (abstract model)
+        run: node formal/dispatch-replay-composition.mjs
       - name: Release build
         run: cargo +stable build --locked --release
