@@ -184,3 +184,54 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod bounded_difference_tests {
+    use super::*;
+
+    #[test]
+    fn all_short_traces_report_first_differing_event() {
+        let mut inputs = Vec::new();
+        for length in 0..=4 {
+            for mut code in 0..4_usize.pow(length) {
+                let mut ids = Vec::new();
+                let mut trace = String::new();
+                for sequence in 0..length {
+                    let id = code % 4;
+                    code /= 4;
+                    let (actor, kind, value) = [
+                        ("a", "send", "1"),
+                        ("b", "send", "1"),
+                        ("a", "receive", "1"),
+                        ("a", "send", "2"),
+                    ][id];
+                    ids.push(id);
+                    trace.push_str(&format!("{sequence}\t{actor}\t{kind}\t{value}\n"));
+                }
+                inputs.push((ids, trace));
+            }
+        }
+        assert_eq!(inputs.len(), 341);
+        let parsed: Vec<_> = inputs
+            .iter()
+            .map(|(_, trace)| read_trace(trace).unwrap())
+            .collect();
+        let mut comparisons = 0;
+        for (i, (expected, _)) in inputs.iter().enumerate() {
+            for (j, (actual, _)) in inputs.iter().enumerate() {
+                let witness = (0..expected.len().max(actual.len()))
+                    .find(|&k| expected.get(k) != actual.get(k));
+                assert_eq!(first_difference(&parsed[i], &parsed[j]), witness);
+                let mut cursor = ReplayCursor::new(&parsed[i]);
+                for event in &parsed[j] {
+                    if cursor.observe(event).is_err() {
+                        break;
+                    }
+                }
+                assert_eq!(cursor.finish().err().map(|error| error.index), witness);
+                comparisons += 1;
+            }
+        }
+        assert_eq!(comparisons, 116_281);
+    }
+}
