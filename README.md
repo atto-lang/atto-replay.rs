@@ -24,7 +24,9 @@ Run the Rust tests with `cargo test --locked`.
 
 ## Future work
 
-This pass compares saved transcripts. Capturing runtime schedules and driving replay execution are future work.
+The library also exposes `read_trace`, `first_difference`, and `ReplayCursor` for host runtime adapters. The cursor checks observations in order, latches the first mismatch, and rejects an incomplete transcript at finish. `peek()` exposes the next expected observation; it is not an execution authorization.
+
+The VM must still validate dispatch eligibility and generation, serialize observations in logical order, and stop on divergence. Capturing runtime schedules, recording external inputs, injecting replay stimuli, and driving real backend execution remain future work. The cursor does not provide those guarantees.
 
 ## Input limits
 
