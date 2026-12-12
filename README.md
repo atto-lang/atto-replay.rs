@@ -31,3 +31,7 @@ The VM must still validate dispatch eligibility and generation, serialize observ
 ## Input limits
 
 File inputs must be regular files and are limited to 1 MiB per file.
+
+## VM dispatch composition (bounded reference)
+
+`node formal/dispatch-replay-composition.mjs` exhausts every transcript of length 0..3 over two slots, two generations and two dispatch slices. A serialized VM admission first checks phase, readiness and exact actor/slice identity; only then may it compare the next recorded dispatch. An eligible mismatch latches replay failure before any execution claim, whereas denied proposals cannot consume trace entries. Matching replay events do not grant eligibility. Accepted physical work must still complete against its exact identity after divergence or retirement; close cannot publish while physical execution debt remains. The model abstracts the atomic admission boundary, not a distributed protocol, real worker scheduling, fairness, I/O drainage or guest execution. Its nine faulty variants must each produce a counterexample.
