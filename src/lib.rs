@@ -1,4 +1,5 @@
 pub mod choice;
+pub mod session;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Event<'a> {
