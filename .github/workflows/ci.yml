@@ -40,5 +40,7 @@ jobs:
         run: node formal/dispatch-replay-composition.mjs
       - name: Bounded logical choice model (host only)
         run: node formal/choice-model.mjs
+      - name: Bounded serialized replay session (host only)
+        run: node formal/session-model.mjs
       - name: Release build
         run: cargo +stable build --locked --release
