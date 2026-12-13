@@ -26,6 +26,26 @@ jobs:
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           test -z "$(git status --porcelain)"
           git rev-parse 'HEAD^{tree}'
+      - name: Experimental replay envelope property checks (host only)
+        run: python3 formal/artifact_reference.py
+      - name: Guest failure receipt validation (host only)
+        run: python3 formal/guest_receipt_reference.py
+      - name: Solve bounded adapter terminal obligations
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          actual="$(timeout 30s z3 -smt2 formal/adapter-terminal.smt2)"
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat)"
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual"
+      - name: Solve bounded artifact integrity obligations
+        run: |
+          set -euo pipefail
+          actual="$(timeout 30s z3 -smt2 formal/adapter-integrity.smt2)"
+          expected="$(printf '%s\n' unsat unsat unsat unsat sat sat)"
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual"
       - name: Install pinned Rust profile
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - name: Formatting
@@ -42,5 +62,9 @@ jobs:
         run: node formal/choice-model.mjs
       - name: Bounded serialized replay session (host only)
         run: node formal/session-model.mjs
+      - name: Generated multi-step session reference (host only)
+        run: node formal/generated-session-reference.mjs
+      - name: Independent binary artifact wire reference (host only)
+        run: node formal/artifact-wire-reference.mjs
       - name: Release build
         run: cargo +stable build --locked --release
