@@ -1,57 +1,7 @@
 mod input;
 use std::{env, process::ExitCode};
 
-#[derive(Debug, PartialEq, Eq)]
-struct Event<'a> {
-    actor: &'a str,
-    kind: &'a str,
-    value: &'a str,
-}
-
-fn read_trace(input: &str) -> Result<Vec<Event<'_>>, String> {
-    let mut events = Vec::new();
-    for (line, text) in input.lines().enumerate() {
-        if text.trim().is_empty() || text.trim_start().starts_with('#') {
-            continue;
-        }
-        let mut fields = text.split('\t');
-        let (Some(seq), Some(actor), Some(kind), Some(value)) =
-            (fields.next(), fields.next(), fields.next(), fields.next())
-        else {
-            return Err(format!(
-                "line {}: expected four tab-separated fields",
-                line + 1
-            ));
-        };
-        if fields.next().is_some() {
-            return Err(format!(
-                "line {}: expected exactly four tab-separated fields",
-                line + 1
-            ));
-        }
-        if seq.parse::<usize>().ok() != Some(events.len())
-            || actor.is_empty()
-            || kind.is_empty()
-            || value.is_empty()
-        {
-            return Err(format!(
-                "line {}: expected consecutive sequence {} and nonempty actor, kind and value",
-                line + 1,
-                events.len()
-            ));
-        }
-        events.push(Event { actor, kind, value });
-    }
-    Ok(events)
-}
-
-fn first_difference(expected: &[Event<'_>], actual: &[Event<'_>]) -> Option<usize> {
-    expected
-        .iter()
-        .zip(actual)
-        .position(|(a, b)| a != b)
-        .or_else(|| (expected.len() != actual.len()).then_some(expected.len().min(actual.len())))
-}
+use atto_replay::{first_difference, read_trace};
 
 fn run() -> Result<bool, String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
