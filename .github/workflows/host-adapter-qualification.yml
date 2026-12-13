@@ -79,6 +79,8 @@ jobs:
           extract phase_locked_release.rs "$RELEASE"
           extract virtual_timer_host.rs "$TIMER"
           cp qualification/host_adapter.rs "$stage/host_adapter.rs"
+      - name: Bounded schedule and minimality reference (host only)
+        run: node qualification/host_schedule_model.mjs
       - name: Exact artifact-to-host tests O0 and O2
         run: |
           set -euo pipefail
