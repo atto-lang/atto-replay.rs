@@ -17,13 +17,20 @@ pub enum SessionFailure {
     Incomplete,
 }
 
+/// A step ordinal prevents a stale completion for a repeated logical choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StepTicket {
+    pub step: usize,
+    pub choice: ChoiceId,
+}
+
 /// The runtime owns dispatch and supplies actual observations after completion.
 /// A failed or denied transition is terminal. No retry/rollback is implied.
 pub struct ReplaySession<'a, 'record, 'event> {
     choices: ChoiceCursor<'a, 'record>,
     observations: &'a [&'a [Event<'event>]],
     committed: usize,
-    pending: Option<ChoiceId>,
+    pending: Option<StepTicket>,
     failure: Option<SessionFailure>,
 }
 
@@ -59,7 +66,7 @@ impl<'a, 'record, 'event> ReplaySession<'a, 'record, 'event> {
     }
 
     /// Propose a choice; caller must still validate runtime dispatch eligibility.
-    pub fn begin(&mut self, time: u64, enabled: &[ChoiceId]) -> Result<ChoiceId, SessionFailure> {
+    pub fn begin(&mut self, time: u64, enabled: &[ChoiceId]) -> Result<StepTicket, SessionFailure> {
         if let Some(failure) = self.failure {
             return Err(failure);
         }
@@ -68,8 +75,9 @@ impl<'a, 'record, 'event> ReplaySession<'a, 'record, 'event> {
         }
         match self.choices.select(time, enabled) {
             Ok(choice) => {
-                self.pending = Some(choice);
-                Ok(choice)
+                let ticket = StepTicket { step: self.committed, choice };
+                self.pending = Some(ticket);
+                Ok(ticket)
             }
             Err(failure) => self.reject(SessionFailure::Choice(failure)),
         }
@@ -88,7 +96,7 @@ impl<'a, 'record, 'event> ReplaySession<'a, 'record, 'event> {
     /// Commit only the exact proposed transition and its full observation batch.
     pub fn complete(
         &mut self,
-        choice: ChoiceId,
+        ticket: StepTicket,
         actual: &[Event<'_>],
     ) -> Result<(), SessionFailure> {
         if let Some(failure) = self.failure {
@@ -96,7 +104,7 @@ impl<'a, 'record, 'event> ReplaySession<'a, 'record, 'event> {
         }
         match self.pending {
             None => return self.reject(SessionFailure::UnexpectedPhase),
-            Some(expected) if expected != choice => {
+            Some(expected) if expected != ticket => {
                 return self.reject(SessionFailure::WrongCompletion);
             }
             Some(_) => {}
@@ -134,18 +142,38 @@ mod tests {
     const A: ChoiceId = ChoiceId { actor: 1, generation: 1, operation: 1 };
     const B: ChoiceId = ChoiceId { actor: 1, generation: 2, operation: 1 };
 
+    const TICKET_A: StepTicket = StepTicket { step: 0, choice: A };
+    const TICKET_B: StepTicket = StepTicket { step: 0, choice: B };
+
+    #[test]
+    fn repeated_choice_rejects_stale_step_ticket() {
+        let choices = [
+            RecordedChoice { time: 0, enabled: &[A], selected: A },
+            RecordedChoice { time: 0, enabled: &[A], selected: A },
+        ];
+        let observations: [&[Event<'_>]; 2] = [&[], &[]];
+        let mut session = ReplaySession::new(&choices, &observations).unwrap();
+        let first = session.begin(0, &[A]).unwrap();
+        assert_eq!(session.complete(first, &[]), Ok(()));
+        let second = session.begin(0, &[A]).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(session.complete(first, &[]), Err(SessionFailure::WrongCompletion));
+        assert_eq!(session.complete(second, &[]), Err(SessionFailure::WrongCompletion));
+        assert_eq!(session.committed(), 1);
+    }
+
     #[test]
     fn proposal_is_not_completion() {
         let choices = [RecordedChoice { time: 0, enabled: &[A], selected: A }];
         let events = read_trace("0\ta\tdeliver\t1").unwrap();
         let observations = [events.as_slice()];
         let mut session = ReplaySession::new(&choices, &observations).unwrap();
-        assert_eq!(session.begin(0, &[A]), Ok(A));
+        assert_eq!(session.begin(0, &[A]), Ok(TICKET_A));
         assert_eq!(session.committed(), 0);
         assert_eq!(session.finish(), Err(SessionFailure::Incomplete));
         let mut session = ReplaySession::new(&choices, &observations).unwrap();
-        assert_eq!(session.begin(0, &[A]), Ok(A));
-        assert_eq!(session.complete(A, &events), Ok(()));
+        assert_eq!(session.begin(0, &[A]), Ok(TICKET_A));
+        assert_eq!(session.complete(TICKET_A, &events), Ok(()));
         assert_eq!(session.committed(), 1);
         assert_eq!(session.finish(), Ok(()));
     }
@@ -155,14 +183,14 @@ mod tests {
         let choices = [RecordedChoice { time: 0, enabled: &[A], selected: A }];
         let observations: [&[Event<'_>]; 1] = [&[]];
         let mut session = ReplaySession::new(&choices, &observations).unwrap();
-        assert_eq!(session.begin(0, &[A]), Ok(A));
+        assert_eq!(session.begin(0, &[A]), Ok(TICKET_A));
         assert_eq!(session.denied(), Err(SessionFailure::DispatchDenied));
-        assert_eq!(session.complete(A, &[]), Err(SessionFailure::DispatchDenied));
+        assert_eq!(session.complete(TICKET_A, &[]), Err(SessionFailure::DispatchDenied));
         assert_eq!(session.committed(), 0);
         assert_eq!(session.finish(), Err(SessionFailure::DispatchDenied));
         let mut session = ReplaySession::new(&choices, &observations).unwrap();
-        assert_eq!(session.begin(0, &[A]), Ok(A));
-        assert_eq!(session.complete(B, &[]), Err(SessionFailure::WrongCompletion));
+        assert_eq!(session.begin(0, &[A]), Ok(TICKET_A));
+        assert_eq!(session.complete(TICKET_B, &[]), Err(SessionFailure::WrongCompletion));
         assert_eq!(session.committed(), 0);
     }
 
@@ -172,13 +200,13 @@ mod tests {
         let events = read_trace("0\ta\tdeliver\t1").unwrap();
         let observations = [events.as_slice()];
         let mut session = ReplaySession::new(&choices, &observations).unwrap();
-        assert_eq!(session.begin(0, &[A]), Ok(A));
+        assert_eq!(session.begin(0, &[A]), Ok(TICKET_A));
         let mismatch = SessionFailure::Observation { step: 0, event: 0 };
-        assert_eq!(session.complete(A, &[]), Err(mismatch));
-        assert_eq!(session.complete(A, &events), Err(mismatch));
+        assert_eq!(session.complete(TICKET_A, &[]), Err(mismatch));
+        assert_eq!(session.complete(TICKET_A, &events), Err(mismatch));
         assert_eq!(session.finish(), Err(mismatch));
         let mut session = ReplaySession::new(&choices, &observations).unwrap();
-        assert_eq!(session.begin(0, &[A]), Ok(A));
+        assert_eq!(session.begin(0, &[A]), Ok(TICKET_A));
         assert_eq!(session.begin(0, &[A]), Err(SessionFailure::UnexpectedPhase));
         assert_eq!(session.committed(), 0);
     }
