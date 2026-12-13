@@ -48,5 +48,7 @@ jobs:
         run: node formal/session-model.mjs
       - name: Generated multi-step session reference (host only)
         run: node formal/generated-session-reference.mjs
+      - name: Independent binary artifact wire reference (host only)
+        run: node formal/artifact-wire-reference.mjs
       - name: Release build
         run: cargo +stable build --locked --release
