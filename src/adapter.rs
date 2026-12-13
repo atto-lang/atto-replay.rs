@@ -219,6 +219,16 @@ mod tests {
     fn every_single_byte_change_is_rejected_before_runtime() {
         let bytes = fixture(Terminal::Fail);
         let digest = sha256(&bytes);
+        // Independently computed using Python hashlib and big-endian framing.
+        assert_eq!(bytes.len(), 131);
+        assert_eq!(
+            digest,
+            [
+                0x7c, 0x29, 0xbb, 0x28, 0x95, 0x72, 0xcf, 0x1a, 0xef, 0x0a, 0x71, 0xb9,
+                0x8d, 0x44, 0x1e, 0xfe, 0xff, 0xe2, 0x67, 0x22, 0x49, 0x35, 0xf7, 0x3e,
+                0x96, 0x0b, 0xb9, 0x97, 0xd0, 0x11, 0x72, 0x50,
+            ]
+        );
         let mut runtime = Stub {
             calls: 0,
             dispatches: 0,
