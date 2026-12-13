@@ -1,3 +1,5 @@
+pub mod choice;
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Event<'a> {
     pub actor: &'a str,
