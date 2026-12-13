@@ -30,6 +30,15 @@ jobs:
         run: python3 formal/artifact_reference.py
       - name: Guest failure receipt validation (host only)
         run: python3 formal/guest_receipt_reference.py
+      - name: Solve bounded adapter terminal obligations
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          actual="$(timeout 30s z3 -smt2 formal/adapter-terminal.smt2)"
+          expected="$(printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat)"
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual"
       - name: Install pinned Rust profile
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - name: Formatting
