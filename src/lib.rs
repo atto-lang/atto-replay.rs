@@ -1,3 +1,4 @@
+pub mod adapter;
 pub mod artifact;
 pub mod choice;
 pub mod session;
