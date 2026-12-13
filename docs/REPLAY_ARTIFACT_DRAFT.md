@@ -64,3 +64,7 @@ Keep the existing 1 MiB per input limit for TSV. New parsers require explicit ve
 ## Integration order
 
 Depend conceptually on PR #5's cursor and dispatch authority invariants; do not create a competing cursor or replace #4's formal work. Coordinate with atto-test.rs campaign draft and its existing native runner/receipt implementation. This PR is specification-only, independent of cursor implementation merge order; implementation follow-ups should base on the qualified canonical cursor. No runtime hooks, VM snapshot implementation, dependency changes or private-source transfer are part of this draft.
+
+## Property-test reproduction
+
+Persist stable property ID, failure class, generator version and canonical generated inputs alongside original and minimized schedule artifacts. A minimized witness is a separate artifact with parent identity, not an overwrite of the original. Shrink acceptance requires fresh compatible execution observing the same property ID and failure class. Missing precondition, unsupported capability, skipped assertion, timeout and unrelated failure must not count. Cursor PR #5 includes generated host-level comparison coverage; this does not establish runtime replay. Distinguish artifact validation from guest execution and test assertion outcome.
