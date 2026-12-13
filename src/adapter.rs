@@ -1,7 +1,8 @@
 //! Serialized runtime adapter contract for decoded artifacts.
 //! An adapter is responsible for independent build verification, actual guest
 //! dispatch, and observation provenance. This driver does not attest execution.
-use crate::artifact::{decode, Error as ArtifactError, Terminal};
+use crate::artifact::{decode, Error as ArtifactError, Terminal, MAX_BYTES};
+use crate::sha256::sha256;
 use crate::choice::{ChoiceId, RecordedChoice};
 use crate::session::{ReplaySession, SessionFailure};
 use crate::Event;
@@ -31,6 +32,7 @@ pub trait RuntimeAdapter {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Failure {
     Artifact(ArtifactError),
+    Integrity,
     Session(SessionFailure),
     Adapter(AdapterFailure),
     EarlyTerminal,
@@ -46,14 +48,21 @@ pub enum Matched {
 }
 
 /// Drive an independently prepared runtime from a bounded, versioned artifact.
-/// The expected build identity must be established by the caller, not the file.
-/// Integrity/authenticity and cross-session physical quiescence are external
-/// prerequisites; a matching adapter transcript does not prove them.
+/// The expected build and digest must come from independently trusted evidence,
+/// not from the same untrusted artifact. Digest comparison is not authentication.
+/// Cross-session physical quiescence and observation provenance remain external.
 pub fn replay(
     bytes: &[u8],
     expected_build: &[u8; 32],
+    expected_digest: &[u8; 32],
     runtime: &mut impl RuntimeAdapter,
 ) -> Result<Matched, Failure> {
+    if bytes.len() > MAX_BYTES {
+        return Err(Failure::Artifact(ArtifactError::Budget));
+    }
+    if &sha256(bytes) != expected_digest {
+        return Err(Failure::Integrity);
+    }
     let artifact = decode(bytes, expected_build).map_err(Failure::Artifact)?;
     let choices: Vec<_> = artifact
         .steps
@@ -190,7 +199,7 @@ mod tests {
         ];
         for (mode, expected, calls, dispatches) in cases {
             let mut runtime = Stub { calls: 0, dispatches: 0, mode };
-            assert_eq!(replay(&bytes, &BUILD, &mut runtime), expected);
+            assert_eq!(replay(&bytes, &BUILD, &sha256(&bytes), &mut runtime), expected);
             assert_eq!((runtime.calls, runtime.dispatches), (calls, dispatches));
         }
     }
@@ -198,9 +207,38 @@ mod tests {
     #[test]
     fn wrong_build_never_invokes_runtime() {
         let mut runtime = Stub { calls: 0, dispatches: 0, mode: 0 };
+        let bytes = fixture(Terminal::Fail);
         assert_eq!(
-            replay(&fixture(Terminal::Fail), &[8; 32], &mut runtime),
+            replay(&bytes, &[8; 32], &sha256(&bytes), &mut runtime),
             Err(Failure::Artifact(ArtifactError::Identity))
+        );
+        assert_eq!((runtime.calls, runtime.dispatches), (0, 0));
+    }
+
+    #[test]
+    fn every_single_byte_change_is_rejected_before_runtime() {
+        let bytes = fixture(Terminal::Fail);
+        let digest = sha256(&bytes);
+        let mut runtime = Stub {
+            calls: 0,
+            dispatches: 0,
+            mode: 0,
+        };
+        for offset in 0..bytes.len() {
+            let mut modified = bytes.clone();
+            modified[offset] ^= 1;
+            assert_eq!(
+                replay(&modified, &BUILD, &digest, &mut runtime),
+                Err(Failure::Integrity)
+            );
+        }
+        assert_eq!(
+            replay(&bytes, &BUILD, &[0; 32], &mut runtime),
+            Err(Failure::Integrity)
+        );
+        assert_eq!(
+            replay(&vec![0; MAX_BYTES + 1], &BUILD, &digest, &mut runtime),
+            Err(Failure::Artifact(ArtifactError::Budget))
         );
         assert_eq!((runtime.calls, runtime.dispatches), (0, 0));
     }
@@ -208,8 +246,9 @@ mod tests {
     #[test]
     fn passing_terminal_is_not_reproduced_failure() {
         let mut runtime = Stub { calls: 0, dispatches: 0, mode: 3 };
+        let bytes = fixture(Terminal::Pass);
         assert_eq!(
-            replay(&fixture(Terminal::Pass), &BUILD, &mut runtime),
+            replay(&bytes, &BUILD, &sha256(&bytes), &mut runtime),
             Ok(Matched::Passed)
         );
     }
