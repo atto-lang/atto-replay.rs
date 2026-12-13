@@ -1,0 +1,9 @@
+[package]
+name = "atto-replay"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[test]]
+name = "cli"
+path = "../tests/cli.rs"
