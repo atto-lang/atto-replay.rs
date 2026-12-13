@@ -63,6 +63,7 @@ fn id(out: &mut Vec<u8>, value: ChoiceId) -> Result<(), Error> {
 
 fn valid_choices(enabled: &[ChoiceId], selected: ChoiceId) -> bool {
     !enabled.is_empty()
+        && enabled.len() <= MAX_ENABLED
         && enabled.windows(2).all(|pair| pair[0] < pair[1])
         && enabled.binary_search(&selected).is_ok()
 }
@@ -81,9 +82,7 @@ pub fn encode(artifact: &Artifact<'_>) -> Result<Vec<u8>, Error> {
     number(&mut out, artifact.steps.len(), MAX_STEPS)?;
     let mut last = None;
     for step in &artifact.steps {
-        if last.is_some_and(|time| step.time < time)
-            || !valid_choices(&step.enabled, step.selected)
-        {
+        if last.is_some_and(|time| step.time < time) || !valid_choices(&step.enabled, step.selected) {
             return Err(Error::Invalid);
         }
         last = Some(step.time);
@@ -197,12 +196,21 @@ pub fn decode<'a>(bytes: &'a [u8], expected: &[u8; 32]) -> Result<Artifact<'a>, 
                 value: reader.field()?,
             });
         }
-        steps.push(Step { time, enabled, selected, events });
+        steps.push(Step {
+            time,
+            enabled,
+            selected,
+            events,
+        });
     }
     if !reader.rest.is_empty() {
         return Err(Error::Trailing);
     }
-    Ok(Artifact { build: *expected, terminal, steps })
+    Ok(Artifact {
+        build: *expected,
+        terminal,
+        steps,
+    })
 }
 
 #[cfg(test)]
@@ -210,7 +218,11 @@ mod tests {
     use super::*;
 
     const BUILD: [u8; 32] = [7; 32];
-    const A: ChoiceId = ChoiceId { actor: 1, generation: 2, operation: 3 };
+    const A: ChoiceId = ChoiceId {
+        actor: 1,
+        generation: 2,
+        operation: 3,
+    };
 
     fn fixture() -> Artifact<'static> {
         Artifact {
@@ -220,7 +232,11 @@ mod tests {
                 time: 9,
                 enabled: vec![A],
                 selected: A,
-                events: vec![Event { actor: "a", kind: "assert", value: "failure" }],
+                events: vec![Event {
+                    actor: "a",
+                    kind: "assert",
+                    value: "failure",
+                }],
             }],
         }
     }
@@ -229,6 +245,20 @@ mod tests {
     fn canonical_roundtrip_and_all_truncations() {
         let artifact = fixture();
         let raw = encode(&artifact).unwrap();
+        // Independent JS oracle, not derived from the Rust encoder.
+        let golden = concat!(
+            "4154525001070707070707070707070707070707070707070707070707070707",
+            "0707070707010000000100000000000000090000000100000000000000010000",
+            "0000000000020000000000000003000000000000000100000000000000020000",
+            "0000000000030000000100000001610000000661737365727400000007666169",
+            "6c757265",
+        );
+        let expected: Vec<u8> = golden
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+            .collect();
+        assert_eq!(raw, expected);
         assert_eq!(decode(&raw, &BUILD).unwrap(), artifact);
         assert_eq!(encode(&decode(&raw, &BUILD).unwrap()).unwrap(), raw);
         for end in 0..raw.len() {
