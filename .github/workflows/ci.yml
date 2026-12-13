@@ -28,6 +28,8 @@ jobs:
           git rev-parse 'HEAD^{tree}'
       - name: Experimental replay envelope property checks (host only)
         run: python3 formal/artifact_reference.py
+      - name: Guest failure receipt validation (host only)
+        run: python3 formal/guest_receipt_reference.py
       - name: Install pinned Rust profile
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - name: Formatting
