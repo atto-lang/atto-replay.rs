@@ -1,0 +1,92 @@
+name: Artifact-driven timer mailbox host qualification
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'qualification/**'
+      - '.github/workflows/host-adapter-qualification.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: atto-source.rs
+            commit: aa544dcb47ce408277b0070f7354747be7feb322
+            tree: 0277efe6fbae23be037be68250aad7d466c1ac13
+            wire: 945d3dd6657fab6b3f21b44575bb65d3131d207f
+            mailbox: fb825dfc399174acd163746e1b424cfe6717dcd8
+            interval: 08069ea4caef60b344b8e2ae910c6b670a7bc050
+            release: ecc45a3117415a59c465ffa8b0faa493ca974185
+            timer: 3429cf4f54a6526e06b2a401ee763b27f0cc5609
+          - backend: atto-source.cranelift
+            commit: d56eb24981af2823d5b5a73d8fa166cc2e5ea5cf
+            tree: 2d4e39c3506710c61c841f0d39b25457adbefa89
+            wire: 039c605b47fec3685ec135326a6dbff5e2a5fb1b
+            mailbox: 0850ace99efa45e815bdb259194846cf0aa3a875
+            interval: bbb6d09bc681603fd0fe44b2fcde5b9dfba2c993
+            release: 2e1b967ac640d7b84fc9805e7a2b77655ee04c99
+            timer: 091f569caa0b68038a88fc78067a71041d011fb7
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify source and materialize pinned public modules
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          BACKEND: ${{ matrix.backend }}
+          BACKEND_COMMIT: ${{ matrix.commit }}
+          BACKEND_TREE: ${{ matrix.tree }}
+          WIRE: ${{ matrix.wire }}
+          MAILBOX: ${{ matrix.mailbox }}
+          INTERVAL: ${{ matrix.interval }}
+          RELEASE: ${{ matrix.release }}
+          TIMER: ${{ matrix.timer }}
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD 'HEAD^{tree}'
+          case "$BACKEND" in
+            atto-source.rs|atto-source.cranelift) ;;
+            *) exit 1 ;;
+          esac
+          stage="$RUNNER_TEMP/host-adapter"
+          mkdir -p "$stage"
+          git init --bare -q "$stage/backend.git"
+          git --git-dir="$stage/backend.git" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 "https://github.com/atto-lang/$BACKEND.git" "$BACKEND_COMMIT"
+          test "$(git --git-dir="$stage/backend.git" rev-parse FETCH_HEAD)" = "$BACKEND_COMMIT"
+          test "$(git --git-dir="$stage/backend.git" rev-parse 'FETCH_HEAD^{tree}')" = "$BACKEND_TREE"
+          extract() {
+            local name="$1" expected="$2" actual
+            actual="$(git --git-dir="$stage/backend.git" rev-parse "FETCH_HEAD:src/$name")"
+            test "$actual" = "$expected"
+            git --git-dir="$stage/backend.git" cat-file blob "$actual" > "$stage/$name"
+            test "$(git hash-object "$stage/$name")" = "$expected"
+          }
+          extract actor_adt_data_wire_v1.rs "$WIRE"
+          extract actor_adt_mailbox_v1.rs "$MAILBOX"
+          extract phase_locked_interval.rs "$INTERVAL"
+          extract phase_locked_release.rs "$RELEASE"
+          extract virtual_timer_host.rs "$TIMER"
+          cp qualification/host_adapter.rs "$stage/host_adapter.rs"
+      - name: Exact artifact-to-host tests O0 and O2
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/host-adapter"
+          rustc --version --verbose
+          for opt in 0 2; do
+            rustc --edition=2021 --crate-name atto_replay --crate-type rlib -C opt-level=$opt -C overflow-checks=yes src/lib.rs -o "$stage/libatto_replay.rlib"
+            rustc --edition=2021 --test --crate-name host_adapter -C opt-level=$opt -C overflow-checks=yes --extern atto_replay="$stage/libatto_replay.rlib" "$stage/host_adapter.rs" -o "$stage/host-adapter-$opt"
+            sha256sum "$stage/host-adapter-$opt"
+            "$stage/host-adapter-$opt" --nocapture
+          done
