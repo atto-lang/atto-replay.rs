@@ -27,3 +27,6 @@ jobs:
         run: cargo +stable clippy --locked --all-targets -- -D warnings
       - name: Release build
         run: cargo +stable build --locked --release
+
+      - name: Explicit CLI manifest qualification
+        run: cargo +stable test --manifest-path cli/Cargo.toml --locked --all-targets

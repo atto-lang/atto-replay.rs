@@ -1,0 +1,15 @@
+schema_version = "1"
+
+[package]
+name = "atto-replay"
+version = "0.1.0"
+kind = "cli"
+description = "Compare saved event transcripts"
+license = "UNLICENSED"
+
+[package.repository]
+vcs = "git"
+url = "https://github.com/atto-lang/atto-replay.rs"
+
+[cli]
+name = "atto-replay"
